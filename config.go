@@ -4,7 +4,6 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
-	"io/ioutil"
 	"net"
 	"net/http"
 	"os"
@@ -428,9 +427,10 @@ func loadAndValidateConfig(interceptor signal.Interceptor) (*Config, error) {
 	if err != nil {
 		return nil, fmt.Errorf("could not read UI password: %v", err)
 	}
-	if len(cfg.UIPassword) < uiPasswordMinLength {
-		return nil, fmt.Errorf("please set a strong password for the "+
-			"UI, at least %d characters long", uiPasswordMinLength)
+
+	err = checkPasswordStrength(cfg.UIPassword)
+	if err != nil {
+		return nil, fmt.Errorf("UI password is too weak: %v", err)
 	}
 
 	if cfg.Network != DefaultNetwork {
@@ -701,45 +701,6 @@ func setNetwork(cfg *Config) error {
 	cfg.Pool.Network = cfg.Network
 
 	return nil
-}
-
-// readUIPassword reads the password for the UI either from the command line
-// flag, a file specified or an environment variable.
-func readUIPassword(config *Config) error {
-	// A password is passed in as a command line flag (or config file
-	// variable) directly.
-	if len(strings.TrimSpace(config.UIPassword)) > 0 {
-		config.UIPassword = strings.TrimSpace(config.UIPassword)
-		return nil
-	}
-
-	// A file that contains the password is specified.
-	if len(strings.TrimSpace(config.UIPasswordFile)) > 0 {
-		content, err := ioutil.ReadFile(strings.TrimSpace(
-			config.UIPasswordFile,
-		))
-		if err != nil {
-			return fmt.Errorf("could not read file %s: %v",
-				config.UIPasswordFile, err)
-		}
-		config.UIPassword = strings.TrimSpace(string(content))
-		return nil
-	}
-
-	// The name of an environment variable was specified.
-	if len(strings.TrimSpace(config.UIPasswordEnv)) > 0 {
-		content := os.Getenv(strings.TrimSpace(config.UIPasswordEnv))
-		if len(content) == 0 {
-			return fmt.Errorf("environment variable %s is empty",
-				config.UIPasswordEnv)
-		}
-		config.UIPassword = strings.TrimSpace(content)
-		return nil
-	}
-
-	return fmt.Errorf("mandatory password for UI not configured. specify " +
-		"either a password directly or a file or environment " +
-		"variable that contains the password")
 }
 
 func buildTLSConfigForHttp2(config *Config) (*tls.Config, error) {
