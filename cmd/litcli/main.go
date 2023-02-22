@@ -62,6 +62,10 @@ var (
 		Usage: "path to lit's macaroon file",
 		Value: terminal.DefaultMacaroonPath,
 	}
+	insecureFlag = cli.BoolFlag{
+		Name:  "insecure",
+		Usage: "disable TLS certificate verification",
+	}
 )
 
 func main() {
@@ -82,6 +86,7 @@ func main() {
 		tlsCertFlag,
 		lndTlsCertFlag,
 		macaroonPathFlag,
+		insecureFlag,
 	}
 	app.Commands = append(app.Commands, sessionCommands...)
 	app.Commands = append(app.Commands, accountsCommands...)
@@ -106,7 +111,10 @@ func connectClient(ctx *cli.Context) (grpc.ClientConnInterface, func(), error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	conn, err := getClientConn(rpcServer, tlsCertPath, macPath)
+
+	insecure := ctx.GlobalBool("insecure")
+
+	conn, err := getClientConn(rpcServer, tlsCertPath, macPath, insecure)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -115,8 +123,8 @@ func connectClient(ctx *cli.Context) (grpc.ClientConnInterface, func(), error) {
 	return conn, cleanup, nil
 }
 
-func getClientConn(address, tlsCertPath, macaroonPath string) (*grpc.ClientConn,
-	error) {
+func getClientConn(address, tlsCertPath, macaroonPath string,
+	insecure bool) (*grpc.ClientConn, error) {
 
 	// We always need to send a macaroon.
 	macOption, err := readMacaroon(macaroonPath)
@@ -129,13 +137,17 @@ func getClientConn(address, tlsCertPath, macaroonPath string) (*grpc.ClientConn,
 		macOption,
 	}
 
-	// TLS cannot be disabled, we'll always have a cert file to read.
-	creds, err := credentials.NewClientTLSFromFile(tlsCertPath, "")
-	if err != nil {
-		fatal(err)
-	}
+	if !insecure {
+		// TLS cannot be disabled, we'll always have a cert file to read.
+		creds, err := credentials.NewClientTLSFromFile(tlsCertPath, "")
+		if err != nil {
+			fatal(err)
+		}
 
-	opts = append(opts, grpc.WithTransportCredentials(creds))
+		opts = append(opts, grpc.WithTransportCredentials(creds))
+	} else {
+		opts = append(opts, grpc.WithInsecure())
+	}
 
 	conn, err := grpc.Dial(address, opts...)
 	if err != nil {
@@ -173,6 +185,13 @@ func extractPathArgs(ctx *cli.Context) (string, string, error) {
 		macaroonPath = filepath.Join(
 			baseDir, networkStr, terminal.DefaultMacaroonFilename,
 		)
+	}
+
+	// If we want to connect without TLS, then we don't need to do any
+	// further path parsing.
+	insecure := ctx.GlobalBool("insecure")
+	if insecure {
+		return "", macaroonPath, nil
 	}
 
 	// Get the LND mode. If Lit is in integrated LND mode, then LND's tls
