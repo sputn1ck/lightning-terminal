@@ -7,7 +7,7 @@ export const IS_PROD = process.env.NODE_ENV === 'production';
 // flag to check if the app is running in a a test environment
 export const IS_TEST = process.env.NODE_ENV === 'test';
 
-export const PUBLIC_URL = process.env.PUBLIC_URL;
+export const PUBLIC_URL = process.env.PUBLIC_URL === '.' ? '' : process.env.PUBLIC_URL;
 
 // the Terminal on the web url to link to with the session pairing phrase
 export const LNC_APP_BASE_URL = IS_DEV

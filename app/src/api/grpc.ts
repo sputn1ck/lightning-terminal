@@ -10,6 +10,19 @@ import { AuthenticationError } from 'util/errors';
 import { grpcLog as log } from 'util/log';
 import { sampleApiResponses } from 'util/tests/sampleData';
 
+type WasmUnaryHook = (request: {
+  serviceName: string;
+  methodName: string;
+  request: Record<string, unknown>;
+  metadata?: Metadata.ConstructorArg;
+}) => Promise<Record<string, unknown>>;
+
+declare global {
+  interface Window {
+    litWasmUnary?: WasmUnaryHook;
+  }
+}
+
 class GrpcClient {
   /**
    * Indicates if the API should return sample data instead of making real GRPC requests
@@ -39,6 +52,23 @@ class GrpcClient {
 
       const method = `${methodDescriptor.methodName}`;
       log.debug(`${method} request`, request.toObject());
+      const wasmUnary = window.litWasmUnary || window.parent?.litWasmUnary;
+      if (wasmUnary) {
+        wasmUnary({
+          serviceName: methodDescriptor.service.serviceName,
+          methodName: methodDescriptor.methodName,
+          request: request.toObject(),
+          metadata,
+        })
+          .then(data => {
+            resolve({ toObject: () => data } as TRes);
+          })
+          .catch(error => {
+            reject(error instanceof Error ? error : new Error(String(error)));
+          });
+        return;
+      }
+
       grpc.unary(methodDescriptor, {
         host: DEV_HOST,
         request,
@@ -77,6 +107,12 @@ class GrpcClient {
     if (this.useSampleData) return;
 
     const method = `${methodDescriptor.methodName}`;
+    const wasmUnary = window.litWasmUnary || window.parent?.litWasmUnary;
+    if (wasmUnary) {
+      log.debug(`${method} stream skipped; LiT WASM starter exposes unary RPCs only`);
+      return;
+    }
+
     const client = grpc.client(methodDescriptor, {
       host: DEV_HOST,
       transport: grpc.WebsocketTransport(),
